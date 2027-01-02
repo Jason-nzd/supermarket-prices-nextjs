@@ -1,17 +1,11 @@
 import { GetStaticPaths, GetStaticProps } from "next";
 import { ProductGridData } from "@/typings";
 import ProductsGrid from "@/components/features/products/ProductGrid";
-import { DBFetchByCategory, DBGetMostRecentDate } from "@/lib/db/cosmos";
+import { DBFetchProducts, DBGetMostRecentDate } from "@/lib/db/cosmos";
 import {
   printProductCountSubTitle,
   sortProductsByUnitPrice,
 } from "@/lib/utils";
-import {
-  LastChecked,
-  OrderByMode,
-  PriceHistoryLimit,
-  Store,
-} from "@/lib/enums";
 import StandardPageLayout from "@/components/layout/StandardPageLayout";
 import { allCategoryNames } from "@/lib/categories";
 import { separateProductsIntoSubCategories } from "@/lib/sub-categorisation";
@@ -105,14 +99,10 @@ export const getStaticPaths: GetStaticPaths = async () => {
 export const getStaticProps: GetStaticProps = async ({ params }) => {
   const category = params?.category as string;
 
-  let products = await DBFetchByCategory(
+  let products = await DBFetchProducts({
     category,
-    800,
-    Store.Any,
-    PriceHistoryLimit.Any,
-    OrderByMode.None,
-    LastChecked.Within7Days,
-  );
+    maxItems: 800,
+  });
 
   // Sort by unit price
   products = sortProductsByUnitPrice(products);

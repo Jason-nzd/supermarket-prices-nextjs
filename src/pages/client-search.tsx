@@ -76,13 +76,13 @@ const ClientSearch = ({ lastChecked }: Props) => {
         try {
           // Fetch all products matching search that have been checked within 7 days
           console.log(`Fetching in-stock products matching "${searchTerm}"...`);
-          const currentProducts = await DBFetchByNameAPI(
+          const currentProducts = await DBFetchByNameAPI({
             searchTerm,
-            maxProductsToSearch,
-            Store.Any,
-            PriceHistoryLimit.Any,
-            LastChecked.Within7Days,
-          );
+            maxItems: maxProductsToSearch,
+            store: Store.Any,
+            priceHistoryLimit: PriceHistoryLimit.Any,
+            lastChecked: LastChecked.Within30Days,
+          });
 
           // Clear out of stock products array every search
           setOutOfStockProducts([]);
@@ -92,13 +92,13 @@ const ClientSearch = ({ lastChecked }: Props) => {
             console.log(
               `Only found ${currentProducts.length} in-stock products for ${searchTerm}, supplementing with out-of-stock products.`,
             );
-            let oldProducts = await DBFetchByNameAPI(
+            let oldProducts = await DBFetchByNameAPI({
               searchTerm,
-              maxProductsToSearch,
-              Store.Any,
-              PriceHistoryLimit.Any,
-              LastChecked.Any,
-            );
+              maxItems: maxProductsToSearch,
+              store: Store.Any,
+              priceHistoryLimit: PriceHistoryLimit.Any,
+              lastChecked: LastChecked.Any,
+            });
 
             // Filter to only show old products as a separate results section
             oldProducts = oldProducts.filter((potentialOldProduct) => {

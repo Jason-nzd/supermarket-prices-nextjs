@@ -25,13 +25,13 @@ const AdminPanel = ({ lastChecked }: Props) => {
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoadState("isLoading");
-    const dbProducts = await DBFetchByNameAPI(
-      searchQuery,
-      maxProductsToSearch,
-      Store.Any,
-      PriceHistoryLimit.Any,
-      LastChecked.Any
-    );
+    const dbProducts = await DBFetchByNameAPI({
+      searchTerm: searchQuery,
+      maxItems: maxProductsToSearch,
+      store: Store.Any,
+      priceHistoryLimit: PriceHistoryLimit.Any,
+      lastChecked: LastChecked.Any,
+    });
     setProducts(dbProducts);
     setLoadState("hasSearched");
   };
@@ -40,11 +40,11 @@ const AdminPanel = ({ lastChecked }: Props) => {
   useEffect(() => {
     (async () => {
       setLoadState("isLoading");
-      const dbProducts = await DBFetchAllAPI(
-        20,
-        Store.Any,
-        PriceHistoryLimit.Any
-      );
+      const dbProducts = await DBFetchAllAPI({
+        maxItems: 20,
+        store: Store.Any,
+        priceHistoryLimit: PriceHistoryLimit.Any,
+      });
       setProducts(dbProducts);
       setLoadState("start");
     })();

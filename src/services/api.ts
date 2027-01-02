@@ -1,24 +1,50 @@
 import { Product } from "@/typings";
 import { LastChecked, PriceHistoryLimit, Store } from "@/lib/enums";
 import { dbDocumentToProduct, ProductDocument } from "@/lib/utils";
-import { queryAddLastChecked, queryAddLimitStore, queryAddPriceHistoryLimit } from "@/lib/db/cosmos";
+import { buildProductsQuery } from "@/lib/db/cosmos";
+import { SqlQuerySpec } from "@azure/cosmos";
+
+export type DBFetchAllAPIOptions = {
+  maxItems?: number;
+  store?: Store;
+  priceHistoryLimit?: PriceHistoryLimit;
+  lastChecked?: LastChecked;
+};
+
+export type DBFetchByNameAPIOptions = {
+  searchTerm: string;
+  maxItems?: number;
+  store?: Store;
+  priceHistoryLimit?: PriceHistoryLimit;
+  lastChecked?: LastChecked;
+};
+
+function inlineQueryParams(spec: SqlQuerySpec): string {
+  let q = spec.query;
+  const params = [...(spec.parameters ?? [])].sort((a, b) => b.name.length - a.name.length);
+  for (const p of params) {
+    const val = typeof p.value === "string" ? "'" + p.value.replace(/'/g, "''") + "'" : String(p.value);
+    q = q.split(p.name).join(val);
+  }
+  return q;
+}
 
 // Fetch all products, with optional store selection
-export async function DBFetchAllAPI(
-  maxItems: number = 20,
-  store: Store = Store.Any,
-  priceHistoryLimit: PriceHistoryLimit = PriceHistoryLimit.Any
-): Promise<Product[]> {
-  const queryObject = {
-    query:
-      'SELECT * FROM products p' +
-      queryAddLimitStore(store, false) +
-      queryAddPriceHistoryLimit(priceHistoryLimit) +
-      queryAddLastChecked(LastChecked.Within3Days, false),
-  };
-  // Exclude ORDER_BY as the CosmosDB API doesn't support it
+export async function DBFetchAllAPI(options: DBFetchAllAPIOptions = {}): Promise<Product[]> {
+  const {
+    maxItems = 20,
+    store = Store.Any,
+    priceHistoryLimit = PriceHistoryLimit.Any,
+    lastChecked = LastChecked.Within3Days,
+  } = options;
 
-  return await fetchProductsUsingAPI(queryObject, maxItems);
+  const querySpec = buildProductsQuery({
+    store,
+    priceHistoryLimit,
+    lastChecked,
+  });
+
+  return await fetchProductsUsingAPI({ query: inlineQueryParams(querySpec) }, maxItems);
 }
 
 // When running on the client-side, fetches can be made to the REST API
@@ -30,7 +56,6 @@ async function fetchProductsUsingAPI(queryObject: { query: string }, maxItems: n
   let retries = 0;
 
   while (retries <= maxRetries) {
-
     try {
       // Fetch response using POST
       const apiResponse = await fetch('https://api.kiwiprice.xyz/v2/', {
@@ -59,9 +84,7 @@ async function fetchProductsUsingAPI(queryObject: { query: string }, maxItems: n
           return dbDocumentToProduct(document);
         });
 
-
         return resultingProducts;
-
       } else {
         // Throw error for non-200 responses
         throw new Error(`API returned status ${apiResponse.status}: ${apiResponse.statusText}`);
@@ -84,28 +107,24 @@ async function fetchProductsUsingAPI(queryObject: { query: string }, maxItems: n
 }
 
 // Fetch products by product name, with optional store selection
-export async function DBFetchByNameAPI(
-  searchTerm: string,
-  maxItems: number = 60,
-  store: Store = Store.Any,
-  priceHistoryLimit: PriceHistoryLimit = PriceHistoryLimit.Any,
-  lastChecked: LastChecked = LastChecked.Within7Days
-): Promise<Product[]> {
-  // Replace hyphens in search term
-  searchTerm = searchTerm.replace('-', ' ');
+export async function DBFetchByNameAPI(options: DBFetchByNameAPIOptions): Promise<Product[]> {
+  const {
+    searchTerm,
+    maxItems = 60,
+    store = Store.Any,
+    priceHistoryLimit = PriceHistoryLimit.Any,
+    lastChecked = LastChecked.Within7Days,
+  } = options;
 
-  // Split search terms and build an SQL query using 'AND CONTAINS()' for each word
-  const searchTerms = searchTerm.split(' ');
-  const remainingSearchTerms = searchTerms.slice(1)
+  const normalized = searchTerm.replace('-', ' ');
+  const nameTerms = normalized.split(' ').map((t) => t.trim()).filter((t) => t.length > 0);
 
-  const queryObject = {
-    query:
-      `SELECT * FROM products p WHERE CONTAINS(p.name, '${searchTerms[0]}', true)` +
-      remainingSearchTerms.reduce((str, term) => str + ` AND CONTAINS(p.name, '${term}', true)`, "") +
-      queryAddLimitStore(store, false) +
-      queryAddLastChecked(lastChecked) +
-      queryAddPriceHistoryLimit(priceHistoryLimit),
-  };
+  const querySpec = buildProductsQuery({
+    nameTerms,
+    store,
+    lastChecked,
+    priceHistoryLimit,
+  });
 
-  return await fetchProductsUsingAPI(queryObject, maxItems);
+  return await fetchProductsUsingAPI({ query: inlineQueryParams(querySpec) }, maxItems);
 }

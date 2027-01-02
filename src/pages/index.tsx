@@ -1,8 +1,7 @@
 import ProductsGrid from "@/components/features/products/ProductGrid";
 import { Product } from "@/typings";
-import { DBFetchAll, DBGetMostRecentDate } from "@/lib/db/cosmos";
+import { DBFetchProducts, DBGetMostRecentDate } from "@/lib/db/cosmos";
 import {
-  LastChecked,
   OrderByMode,
   PriceHistoryLimit,
   Store,
@@ -48,46 +47,42 @@ export default function Home({
 // Perform a DB lookup for each store, so all stores get some coverage on the home page
 export async function getStaticProps() {
   const countdownProducts = sortByHotProducts(
-    await DBFetchAll(
-      200,
-      Store.Countdown,
-      PriceHistoryLimit.TwoOrMore,
-      LastChecked.Within7Days,
-      OrderByMode.Latest,
-    ),
+    await DBFetchProducts({
+      maxItems: 200,
+      store: Store.Countdown,
+      priceHistoryLimit: PriceHistoryLimit.TwoOrMore,
+      orderBy: OrderByMode.Latest,
+    }),
     10,
   );
 
   const paknsaveProducts = sortByHotProducts(
-    await DBFetchAll(
-      200,
-      Store.Paknsave,
-      PriceHistoryLimit.TwoOrMore,
-      LastChecked.Within7Days,
-      OrderByMode.Latest,
-    ),
+    await DBFetchProducts({
+      maxItems: 200,
+      store: Store.Paknsave,
+      priceHistoryLimit: PriceHistoryLimit.TwoOrMore,
+      orderBy: OrderByMode.Latest,
+    }),
     10,
   );
 
   const warehouseProducts = sortByHotProducts(
-    await DBFetchAll(
-      200,
-      Store.Warehouse,
-      PriceHistoryLimit.TwoOrMore,
-      LastChecked.Within7Days,
-      OrderByMode.Latest,
-    ),
+    await DBFetchProducts({
+      maxItems: 200,
+      store: Store.Warehouse,
+      priceHistoryLimit: PriceHistoryLimit.TwoOrMore,
+      orderBy: OrderByMode.Latest,
+    }),
     5,
   );
 
   const newworldProducts = sortByHotProducts(
-    await DBFetchAll(
-      200,
-      Store.NewWorld,
-      PriceHistoryLimit.TwoOrMore,
-      LastChecked.Within7Days,
-      OrderByMode.Latest,
-    ),
+    await DBFetchProducts({
+      maxItems: 200,
+      store: Store.NewWorld,
+      priceHistoryLimit: PriceHistoryLimit.TwoOrMore,
+      orderBy: OrderByMode.Latest,
+    }),
     5,
   );
 

@@ -1,11 +1,10 @@
-import { useState } from "react";
+import { useSyncExternalStore, useRef, useState } from "react";
 import { Product } from "@/typings";
 import ImageWithFallback from "@/components/common/ImageWithFallback";
 import { Dialog, DialogPanel } from "@headlessui/react";
 import ProductModal from "@/components/features/products/ProductCard/ProductModal";
 import PriceTag from "@/components/features/products/ProductCard/PriceTag";
 import dynamic from "next/dynamic";
-import { productIsCurrent } from "@/lib/utils";
 import CardFooter from "@/components/features/products/ProductCard/CardFooter";
 
 interface Props {
@@ -25,36 +24,53 @@ function DynamicChartCall({ product }: ChartProps) {
   return <DynamicChart product={product} useLargeVersion={false} />;
 }
 
+const emptySubscribe = () => () => {};
+
 function ProductCard({ product }: Props) {
   function handleClick() {
     setIsModalOpen(true);
   }
   const [isModalOpen, setIsModalOpen] = useState(false);
-  // console.log(`!!!!! ${product.name}`);
-  // product.priceHistory.map((dp) => {
-  //   console.log(dp.date + " - " + dp.price);
-  // });
+  const nowRef = useRef(0);
+  const now = useSyncExternalStore(
+    emptySubscribe,
+    () => {
+      if (nowRef.current === 0) nowRef.current = Date.now();
+      return nowRef.current;
+    },
+    () => 0,
+  );
+  const msSinceChecked = now ? now - new Date(product.lastChecked).getTime() : 0;
+  const isCurrent = now ? msSinceChecked <= 5 * 24 * 60 * 60 * 1000 : true;
+  const weeksAgo = now ? Math.max(1, Math.floor(msSinceChecked / (1000 * 60 * 60 * 24 * 7))) : 1;
 
   return (
     <>
       <div className="product-card" onClick={handleClick} key={product.id}>
         {/* Title Div */}
         <div
-          className="w-full h-12 pt-2 px-3 rounded-t-2xl text-[#3C8DA3] text-md lg:text-sm
-                text-center font-semibold leading-5 lg:leading-4 z-20 dark:text-zinc-300"
+          className="w-full min-h-12 py-2 px-3 rounded-t-2xl text-[#3C8DA3] text-md lg:text-sm
+                text-center font-semibold leading-5 lg:leading-4 z-20 dark:text-zinc-300
+                flex items-center justify-center"
         >
-          {product.name}{" "}
-          {!productIsCurrent(product) && "(Stale Data/Out of Stock)"}
+          <span className="w-full">{product.name}</span>
         </div>
 
         {/* Central Div containing image, chart, price info */}
-        <div className="flex flex-auto w-full">
+        <div className="relative flex flex-auto w-full">
+          {!isCurrent && (
+            <div className="absolute inset-x-0 -top-[6px] z-30 flex justify-center pointer-events-none">
+              <span className="rounded-full bg-white/25 px-2.5 py-1 text-[12px] font-medium leading-none text-[#6A9AA6] backdrop-blur-2xl dark:bg-black/15 dark:text-zinc-200 dark:backdrop-blur-3xl">
+                Last Checked {weeksAgo} Week{weeksAgo === 1 ? "" : "s"} Ago
+              </span>
+            </div>
+          )}
           {/* Image Div */}
           <div className="relative w-full ml-2">
             <ImageWithFallback
               id={product.id}
               src={"product-images/200/" + product.id + ".webp"}
-              desaturate={!productIsCurrent(product)}
+              desaturate={!isCurrent}
               priority={true}
             />
 

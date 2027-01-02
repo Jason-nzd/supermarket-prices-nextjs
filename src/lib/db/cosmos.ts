@@ -10,7 +10,6 @@ import {
 import { Product } from "@/typings";
 import {
   dbDocumentToProduct,
-  sortProductsByUnitPrice,
   ProductDocument,
 } from "@/lib/utils";
 import { LastChecked, OrderByMode, PriceHistoryLimit, Store } from "@/lib/enums";
@@ -44,9 +43,6 @@ export async function connectToCosmosDB(): Promise<boolean> {
     const database = await cosmosClient.database(COSMOS_DBNAME!);
     container = await database.container(COSMOS_CONTAINER!);
 
-    // Log connection to console
-    // console.log(`Connected to ${database.id} > ${container.id}`)
-
     return true;
   } catch {
     console.log(
@@ -67,31 +63,20 @@ async function fetchProductsUsingSDK<T extends Product | ProductDocument = Produ
 ): Promise<T[]> {
   const resultingProducts: T[] = [];
 
-  // Log query to console
-  // console.log('\nSDK: ' + querySpec.query);
-
   if (await connectToCosmosDB()) {
     // Access CosmosDB directly using the SDK
     try {
-      // Set Cosmos Query options
       const options: FeedOptions = {
         maxItemCount: maxItems,
       };
 
-      // Perform DB Fetch
       const dbResponse: FeedResponse<ProductDocument> = await container.items
         .query(querySpec, options)
         .fetchNext();
 
       if (dbResponse.resources !== undefined) {
-
-        // Push products into array and transform from CosmosDB document format
         dbResponse.resources.map((document) => {
           resultingProducts.push(dbDocumentToProduct(document) as unknown as T);
-          // console.log(`!!! sdk: ${document.name} - ${document.unitPrice}`)
-          // document.priceHistory.map((pd) => {
-          //   console.log(pd.date + " - " + pd.price)
-          // })
         });
       }
     } catch (error) {
@@ -104,9 +89,7 @@ async function fetchProductsUsingSDK<T extends Product | ProductDocument = Produ
 
 // Get a specific product using id, optional partition key
 export async function DBGetProduct(id: string, partitionKey?: string): Promise<Product> {
-  // Establish CosmosDB connection
   if (await connectToCosmosDB()) {
-    // Try to get the product with or without partition key
     let response: ItemResponse<Product>;
     try {
       if (partitionKey) response = await container.item(id, partitionKey).read();
@@ -114,279 +97,158 @@ export async function DBGetProduct(id: string, partitionKey?: string): Promise<P
 
       if (response.statusCode === 200) return response.resource as Product;
     } catch {
-      // If an error occurs during lookup, reject promise
       return Promise.reject();
     }
   }
-  // If no item is found, reject promise
   return Promise.reject();
 }
 
-// Search DB for product names, optional category, and optional exclude terms
-// excludeRegex can be a single word, formatted as "(pineapple|mango|cheese)", or any similar regex
-export async function DBFetchByNameAndExcludeRegex(
-  includeTerm: string,
-  excludeRegex: string,
-  limitToCategory: string = ''
-) {
-  let unfilteredProducts: Product[] = [];
-  let filteredProducts: Product[] = [];
+export type ProductQueryOptions = {
+  // Selectors (optional). nameContains is a single term/phrase; nameTerms are ANDed per term.
+  nameContains?: string;
+  nameTerms?: string[];
+  category?: string;
+  categoryIsArray?: boolean; // old schema: category stored as array
 
-  // If a category is specified, only fetch from that category
-  if (limitToCategory != '') {
-    unfilteredProducts = await DBFetchByCategory(
-      limitToCategory,
-      300,
-      Store.Any,
-      PriceHistoryLimit.Any,
-      OrderByMode.None,
-      LastChecked.Within7Days
-    );
-  } else {
-    unfilteredProducts = await DBFetchByName(
-      includeTerm,
-      300,
-      Store.Any,
-      PriceHistoryLimit.Any,
-      OrderByMode.None,
-      LastChecked.Within7Days
-    );
-  }
+  // Filters
+  store?: Store;
+  priceHistoryLimit?: PriceHistoryLimit;
+  lastChecked?: LastChecked;
+  orderBy?: OrderByMode;
+};
 
-  // Loop through products including only matching names,
-  // and excluding any names that match the exclude regex.
-  unfilteredProducts.forEach((product) => {
-    const name = product.name.toLowerCase();
+export type DBFetchProductsOptions = ProductQueryOptions & {
+  maxItems?: number;
+};
 
-    // Use excludeRegex only if it is a valid length
-    if (excludeRegex.length > 2) {
-      if (name.match(includeTerm) && !name.match(excludeRegex)) {
-        filteredProducts.push(product);
-      }
-    } else {
-      if (name.match(includeTerm)) {
-        filteredProducts.push(product);
-      }
-    }
-  });
-
-  // Sort by unit price
-  filteredProducts = sortProductsByUnitPrice(filteredProducts);
-
-  // Limit number of results
-  filteredProducts = filteredProducts.slice(0, 30);
-
-  return filteredProducts;
-}
-
-// Fetch all products with optional parameters for customized queries
-export async function DBFetchAll(
-  maxItems: number = 20,
-  store: Store = Store.Any,
-  priceHistoryLimit: PriceHistoryLimit = PriceHistoryLimit.Any,
-  lastChecked: LastChecked = LastChecked.Within7Days,
-  orderBy: OrderByMode = OrderByMode.None
-): Promise<Product[]> {
-  // SQL query is built using a base plus conditional WHERE clauses
-  const querySpec: SqlQuerySpec = {
-    query:
-      'SELECT * FROM products p' +
-      queryAddLimitStore(store, false) +
-      queryAddPriceHistoryLimit(priceHistoryLimit) +
-      queryAddLastChecked(lastChecked) +
-      queryAddOrderBy(orderBy),
-  };
-
-  return await fetchProductsUsingSDK(querySpec, maxItems);
-}
-
-// Takes an orderBy enum and returns the corresponding SQL query add-on
-export function queryAddOrderBy(orderBy: OrderByMode): string {
-  let sqlQueryAddon = '';
-  switch (orderBy) {
-    case OrderByMode.Latest:
-      sqlQueryAddon = ' ORDER BY p.lastChecked DESC';
-      break;
-    case OrderByMode.Oldest:
-      sqlQueryAddon = ' ORDER BY p.lastChecked';
-      break;
-    // case OrderByMode.LatestPriceChange:
-    //   sqlQueryAddon = ' ORDER BY p.priceHistory[ARRAY_LENGTH(p.priceHistory) - 1].date DESC';
-    //   break;
-    // case OrderByMode.OldestPriceChange:
-    //   sqlQueryAddon = ' ORDER BY p.priceHistory[ARRAY_LENGTH(p.priceHistory) - 1].date';
-    //   break;
-    // case OrderByMode.PriceLowest:
-    //   sqlQueryAddon = ' ORDER BY p.priceHistory[ARRAY_LENGTH(p.priceHistory) - 1].price';
-    //   break;
-    // case OrderByMode.PriceHighest:
-    //   sqlQueryAddon = ' ORDER BY p.priceHistory[ARRAY_LENGTH(p.priceHistory) - 1].price DESC';
-    //   break;
-    // case OrderByMode.UnitPriceLowest:
-    //   sqlQueryAddon = ' ORDER BY p.unitPrice';
-    //   break;
-    // case OrderByMode.UnitPriceHighest:
-    //   sqlQueryAddon = ' ORDER BY p.unitPrice DESC';
-    //   break;
-    case OrderByMode.Name:
-      sqlQueryAddon = ' ORDER BY p.name';
-      break;
-    default:
-    case OrderByMode.None:
-      break;
-  }
-  return sqlQueryAddon;
-}
-
-// Takes a Store enum and returns a query string to be added onto an existing query
-//  useAND=true if adding onto other WHERE conditions, useAND=false if this is the only condition
-export function queryAddLimitStore(store: Store, useAND: boolean = true): string {
-  let queryAddon = '';
-  const optionalAND = useAND ? ' AND ' : ' WHERE ';
-
+function getStoreCondition(store: Store): string {
   switch (store) {
     case Store.Countdown:
-      queryAddon = optionalAND + "p.sourceSite = 'countdown.co.nz'";
-      break;
-
+      return "p.sourceSite = 'countdown.co.nz'";
     case Store.Paknsave:
-      queryAddon = optionalAND + "p.sourceSite = 'paknsave.co.nz'";
-      break;
-
+      return "p.sourceSite = 'paknsave.co.nz'";
     case Store.Warehouse:
-      queryAddon = optionalAND + "p.sourceSite = 'thewarehouse.co.nz'";
-      break;
-
+      return "p.sourceSite = 'thewarehouse.co.nz'";
     case Store.NewWorld:
-      queryAddon = optionalAND + "p.sourceSite = 'newworld.co.nz'";
-      break;
-
+      return "p.sourceSite = 'newworld.co.nz'";
+    case Store.Any:
     default:
-      break;
+      return '';
   }
-  return queryAddon;
 }
 
-// Takes a PriceHistoryLimit enum and returns a query string add-on to be added onto an existing query
-//  can limit to products that have multiple price history elements to look at
-export function queryAddPriceHistoryLimit(
-  priceHistoryLimit: PriceHistoryLimit,
-  useAND: boolean = true
-): string {
-  let queryAddon = useAND ? ' AND ' : ' WHERE ';
-
-  switch (priceHistoryLimit) {
+function getPriceHistoryCondition(limit: PriceHistoryLimit): string {
+  switch (limit) {
     case PriceHistoryLimit.TwoOrMore:
-      queryAddon += 'ARRAY_LENGTH(p.priceHistory)>=2';
-      break;
-
+      return 'ARRAY_LENGTH(p.priceHistory)>=2';
     case PriceHistoryLimit.FourOrMore:
-      queryAddon += 'ARRAY_LENGTH(p.priceHistory)>=4';
-      break;
-
+      return 'ARRAY_LENGTH(p.priceHistory)>=4';
     case PriceHistoryLimit.Any:
     default:
       return '';
   }
-  return queryAddon;
 }
 
-// Limit to products that have been recently checked
-export function queryAddLastChecked(lastChecked: LastChecked, useAND: boolean = true) {
-  let queryAddon = useAND ? ' AND ' : ' WHERE ';
-  queryAddon += "p.lastChecked > '";
-
+function getLastCheckedCondition(lastChecked: LastChecked): string {
   const todayModified = new Date();
   switch (lastChecked) {
     case LastChecked.Within3Days:
       todayModified.setDate(todayModified.getDate() - 3);
       break;
-
     case LastChecked.Within7Days:
       todayModified.setDate(todayModified.getDate() - 7);
       break;
-
     case LastChecked.Within30Days:
       todayModified.setDate(todayModified.getDate() - 30);
       break;
-
     case LastChecked.Any:
     default:
       return '';
   }
 
-  // Convert processed date to ISO, example: p.lastChecked > '2023-04-02T07:05:25.902Z'
-  queryAddon += todayModified.toISOString();
-
-  // To improve potential caching, remove hours, mins, seconds, example: p.lastChecked > '2023-04-02'
-  queryAddon = queryAddon.split('T')[0] + "'";
-
-  return queryAddon;
+  // Remove time portion for better query/cache stability, e.g. '2023-04-02'
+  const dateOnly = todayModified.toISOString().split('T')[0];
+  return "p.lastChecked > '" + dateOnly + "'";
 }
 
-// Fetch products by searching category
-// Supports both old schema (category as array) and new schema (category as string)
-export async function DBFetchByCategory(
-  category: string,
-  maxItems: number = 20,
-  store: Store = Store.Any,
-  priceHistoryLimit: PriceHistoryLimit = PriceHistoryLimit.Any,
-  orderBy: OrderByMode = OrderByMode.None,
-  lastChecked: LastChecked = LastChecked.Within7Days,
-  useOldSchema: boolean = false // Set to true for old schema where category is an array
-): Promise<Product[]> {
-  const queryBase = useOldSchema
-    ? 'SELECT * FROM products p WHERE ARRAY_CONTAINS(p.category, @name)'
-    : 'SELECT * FROM products p WHERE p.category = @name';
-  const querySpec: SqlQuerySpec = {
-    query:
-      queryBase +
-      queryAddLimitStore(store, false) +
-      queryAddLastChecked(lastChecked) +
-      queryAddPriceHistoryLimit(priceHistoryLimit) +
-      queryAddOrderBy(orderBy),
-    parameters: [{ name: '@name', value: category }],
-  };
-  return await fetchProductsUsingSDK(querySpec, maxItems);
+function getOrderByClause(orderBy: OrderByMode): string {
+  switch (orderBy) {
+    case OrderByMode.Latest:
+      return ' ORDER BY p.lastChecked DESC';
+    case OrderByMode.Oldest:
+      return ' ORDER BY p.lastChecked';
+    case OrderByMode.Name:
+      return ' ORDER BY p.name';
+    case OrderByMode.None:
+    default:
+      return '';
+  }
 }
 
-// Fetch products by searching name, with optional store selection
-export async function DBFetchByName(
-  searchTerm: string,
-  maxItems: number = 60,
-  store: Store = Store.Any,
-  priceHistoryLimit: PriceHistoryLimit = PriceHistoryLimit.Any,
-  orderBy: OrderByMode = OrderByMode.None,
-  lastChecked: LastChecked = LastChecked.Within7Days
-): Promise<Product[]> {
-  // Replace hyphens in search term
-  searchTerm = searchTerm.replace('-', ' ');
+// Build a Cosmos SQL query for products. Exported for reuse by the REST API layer.
+export function buildProductsQuery(options: ProductQueryOptions = {}): SqlQuerySpec {
+  const {
+    nameContains,
+    nameTerms,
+    category,
+    categoryIsArray = false,
+    store = Store.Any,
+    priceHistoryLimit = PriceHistoryLimit.Any,
+    lastChecked = LastChecked.Within30Days,
+    orderBy = OrderByMode.None,
+  } = options;
 
-  const queryBase = 'SELECT * FROM products p WHERE CONTAINS(p.name, @name, true)';
-  const querySpec: SqlQuerySpec = {
-    query:
-      queryBase +
-      queryAddLimitStore(store, false) +
-      queryAddLastChecked(lastChecked) +
-      queryAddPriceHistoryLimit(priceHistoryLimit) +
-      queryAddOrderBy(orderBy),
-    parameters: [{ name: '@name', value: searchTerm }],
-  };
+  const conditions: string[] = [];
+  const parameters: SqlParameter[] = [];
 
-  return await fetchProductsUsingSDK(querySpec, maxItems);
+  if (category !== undefined && category !== '') {
+    if (categoryIsArray) {
+      conditions.push('ARRAY_CONTAINS(p.category, @category)');
+    } else {
+      conditions.push('p.category = @category');
+    }
+    parameters.push({ name: '@category', value: category });
+  }
+
+  if (nameTerms && nameTerms.length > 0) {
+    const cleanedTerms = nameTerms
+      .map((t) => t.replace('-', ' ').trim())
+      .filter((t) => t.length > 0);
+    cleanedTerms.forEach((term, i) => {
+      const paramName = `@name${i}`;
+      conditions.push(`CONTAINS(p.name, ${paramName}, true)`);
+      parameters.push({ name: paramName, value: term });
+    });
+  } else if (nameContains !== undefined && nameContains !== '') {
+    const normalized = nameContains.replace('-', ' ');
+    conditions.push('CONTAINS(p.name, @name, true)');
+    parameters.push({ name: '@name', value: normalized });
+  }
+
+  const storeCondition = getStoreCondition(store);
+  if (storeCondition) conditions.push(storeCondition);
+
+  const lastCheckedCondition = getLastCheckedCondition(lastChecked);
+  if (lastCheckedCondition) conditions.push(lastCheckedCondition);
+
+  const priceHistoryCondition = getPriceHistoryCondition(priceHistoryLimit);
+  if (priceHistoryCondition) conditions.push(priceHistoryCondition);
+
+  let query = 'SELECT * FROM products p';
+  if (conditions.length > 0) {
+    query += ' WHERE ' + conditions.join(' AND ');
+  }
+  query += getOrderByClause(orderBy);
+
+  const spec: SqlQuerySpec = { query };
+  if (parameters.length > 0) spec.parameters = parameters;
+  return spec;
 }
 
-// Fetch products by searching with custom query
-export async function DBFetchByQuery(
-  sqlQuery: string,
-  sqlParameters?: SqlParameter[],
-  maxItems: number = 60,
-): Promise<Product[]> {
-  const querySpec: SqlQuerySpec = {
-    query: sqlQuery,
-    parameters: sqlParameters,
-  };
-
+// Fetch products with optional named parameters (order-independent, all optional).
+export async function DBFetchProducts(options: DBFetchProductsOptions = {}): Promise<Product[]> {
+  const { maxItems = 20, ...queryOptions } = options;
+  const querySpec = buildProductsQuery(queryOptions);
   return await fetchProductsUsingSDK(querySpec, maxItems);
 }
 
@@ -396,19 +258,14 @@ export async function DBGetMostRecentDate(): Promise<string> {
     query: 'SELECT * FROM products p ORDER BY p.lastChecked DESC',
   };
 
-  // Access CosmosDB directly using the SDK
   if (await connectToCosmosDB()) {
-
     try {
-      // Perform DB Fetch
       const dbResponse: FeedResponse<Product> = await container.items
         .query(querySpec, { maxItemCount: 1 })
         .fetchNext();
 
       if (dbResponse.resources !== undefined) {
-        // Return the last checked date in medium date format
-        // return utcDateToMediumDate(dbResponse.resources[0].lastChecked);
-        return dbResponse.resources[0].lastChecked
+        return dbResponse.resources[0].lastChecked;
       }
     } catch (error) {
       console.log('Error on DBMostRecentDate()\n' + error);

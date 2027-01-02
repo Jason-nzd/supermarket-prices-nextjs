@@ -1,13 +1,7 @@
 import { GetStaticProps } from "next";
 import { ProductGridData } from "@/typings";
 import ProductsGrid from "@/components/features/products/ProductGrid";
-import { DBFetchByCategory, DBGetMostRecentDate } from "@/lib/db/cosmos";
-import {
-  LastChecked,
-  OrderByMode,
-  PriceHistoryLimit,
-  Store,
-} from "@/lib/enums";
+import { DBFetchProducts, DBGetMostRecentDate } from "@/lib/db/cosmos";
 import StandardPageLayout from "@/components/layout/StandardPageLayout";
 
 interface Props {
@@ -34,14 +28,10 @@ const Category = ({ productGridDataAll, lastChecked }: Props) => {
 import { separateProductsIntoSubCategories } from "@/lib/sub-categorisation";
 
 export const getStaticProps: GetStaticProps = async () => {
-  const products = await DBFetchByCategory(
-    "black-tea",
-    300,
-    Store.Any,
-    PriceHistoryLimit.Any,
-    OrderByMode.None,
-    LastChecked.Within7Days,
-  );
+  const products = await DBFetchProducts({
+    category: "black-tea",
+    maxItems: 300,
+  });
 
   const teaBagRegex = /(bag|pk|pack|\d*x|\d*'s)/g;
 

@@ -1,15 +1,8 @@
 import { GetStaticProps } from "next";
-import React, { useContext } from "react";
-import { Product, ProductGridData } from "@/typings";
+import React from "react";
+import { ProductGridData } from "@/typings";
 import ProductsGrid from "@/components/features/products/ProductGrid";
-import { DBFetchByCategory, DBGetMostRecentDate } from "@/lib/db/cosmos";
-import {
-  LastChecked,
-  OrderByMode,
-  PriceHistoryLimit,
-  Store,
-} from "@/lib/enums";
-import { printProductCountSubTitle } from "@/lib/utils";
+import { DBFetchProducts, DBGetMostRecentDate } from "@/lib/db/cosmos";
 import StandardPageLayout from "@/components/layout/StandardPageLayout";
 
 interface Props {
@@ -37,14 +30,10 @@ const Category = ({ productGridDataAll, lastChecked }: Props) => {
 import { separateProductsIntoSubCategories } from "@/lib/sub-categorisation";
 
 export const getStaticProps: GetStaticProps = async () => {
-  const products = await DBFetchByCategory(
-    "green-tea",
-    300,
-    Store.Any,
-    PriceHistoryLimit.Any,
-    OrderByMode.None,
-    LastChecked.Within7Days,
-  );
+  const products = await DBFetchProducts({
+    category: "green-tea",
+    maxItems: 300,
+  });
 
   // Try derive per unit price of each product
   products.forEach((product) => {

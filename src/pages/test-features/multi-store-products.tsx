@@ -1,6 +1,6 @@
 import { GetStaticProps } from "next";
 import { Product } from "@/typings";
-import { DBFetchByName, DBGetMostRecentDate } from "@/lib/db/cosmos";
+import { DBFetchProducts, DBGetMostRecentDate } from "@/lib/db/cosmos";
 import dynamic from "next/dynamic";
 import StandardPageLayout from "@/components/layout/StandardPageLayout";
 
@@ -46,7 +46,10 @@ const Category = ({
 };
 
 export const getStaticProps: GetStaticProps = async () => {
-  const products = await DBFetchByName("almond gold");
+  const products = await DBFetchProducts({
+    nameContains: "almond gold",
+    maxItems: 60,
+  });
 
   let countdownProduct: Product | null = null;
   let paknsaveProduct: Product | null = null;

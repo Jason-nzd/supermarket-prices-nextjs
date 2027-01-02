@@ -1,10 +1,8 @@
 import { GetStaticPaths, GetStaticProps } from "next";
 import { Product } from "@/typings";
 import ProductsGrid from "@/components/features/products/ProductGrid";
-import {
-  DBFetchByNameAndExcludeRegex,
-  DBGetMostRecentDate,
-} from "@/lib/db/cosmos";
+import { DBFetchProducts, DBGetMostRecentDate } from "@/lib/db/cosmos";
+import { sortProductsByUnitPrice } from "@/lib/utils";
 import StandardPageLayout from "@/components/layout/StandardPageLayout";
 import { useRouter } from "next/router";
 import _ from "lodash";
@@ -53,9 +51,25 @@ export const getStaticPaths: GetStaticPaths = async () => {
 };
 
 export const getStaticProps: GetStaticProps = async ({ params }) => {
-  const searchTerm = params?.fruit as string;
+  const searchTerm = (params?.fruit as string) || "";
+  const excludeRegex = ""; // keep existing behavior (no exclude terms)
 
-  const products = await DBFetchByNameAndExcludeRegex(searchTerm, "", "fruit");
+  let products = await DBFetchProducts({
+    category: "fruit",
+    maxItems: 300,
+  });
+
+  // Match previous DBFetchByNameAndExcludeRegex behavior: name must contain term,
+  // optionally exclude by regex, sort by unit price, limit to 30.
+  const includeTerm = searchTerm.toLowerCase();
+  products = products.filter((product) => {
+    const name = product.name.toLowerCase();
+    if (excludeRegex.length > 2) {
+      return name.includes(includeTerm) && !name.match(excludeRegex);
+    }
+    return name.includes(includeTerm);
+  });
+  products = sortProductsByUnitPrice(products).slice(0, 30);
 
   // Store date, to be displayed in static page title bar
   const lastChecked = await DBGetMostRecentDate();
